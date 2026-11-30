@@ -1,9 +1,23 @@
 import mongoose from 'mongoose';
 import { OrderTemplate } from '../models/OrderTemplate.js';
 import { Order } from '../models/Order.js';
+import { Product } from '../models/Product.js';
 import { parsePagination, paginatedResponse } from '../utils/paginate.js';
 import { deepCopyItems, saveDraftOrder } from '../utils/draftOrder.js';
+import { getTierDiscountPercent } from '../utils/pricing.js';
 import { logger } from '../utils/logger.js';
+
+// Staff roles (mirrors STAFF_ROLES in orderController.js): staff keep
+// the stored-price template workflow; buyers are repriced from the
+// catalog (C1 review fix — see createOrderFromTemplate).
+const STAFF_ROLES = [
+  'admin',
+  'sales_manager',
+  'production_supervisor',
+  'qc_inspector',
+  'shipping_officer',
+  'super_admin',
+];
 
 /**
  * Order templates (FEAT-05, v0.5) — /api/templates.
@@ -112,21 +126,101 @@ export const createOrderFromTemplate = async (req, res) => {
       });
     }
 
-    // Totals are sums of the template's STORED item prices — no catalog
-    // or tier repricing (see utils/draftOrder.js).
-    const items = deepCopyItems(template.items).map((item) => ({
-      ...item,
-      totalPrice:
-        item.totalPrice ?? round2((Number(item.unitPrice) || 0) * (Number(item.quantity) || 0)),
-    }));
-    const totalQuantity = items.reduce((sum, it) => sum + (Number(it.quantity) || 0), 0);
-    const totalAmount = round2(items.reduce((sum, it) => sum + (Number(it.totalPrice) || 0), 0));
+    // C1 (review fix): a template must not smuggle arbitrary prices
+    // into an order. For NON-staff callers every template line is
+    // repriced from the catalog exactly like createOrder (product must
+    // exist and be active, price = basePrice with the caller's tier
+    // discount, MOQ enforced) — the template's stored unitPrice is
+    // ignored. Staff keep the legacy stored-price behaviour below.
+    const isStaff = STAFF_ROLES.includes(req.user.role);
 
-    const order = await saveDraftOrder({
-      userId: req.user._id,
-      orderType: 'Order',
-      items,
-      totals: {
+    let items;
+    let totals;
+    if (!isStaff) {
+      const tierDiscountPercent = getTierDiscountPercent(req.user.distributorTier || 'Standard');
+      items = [];
+      let totalQuantity = 0;
+      let subtotalAmount = 0;
+      let totalAmount = 0;
+      let estimatedWeightKg = 0;
+      let estimatedCartons = 0;
+
+      for (const rawItem of deepCopyItems(template.items)) {
+        const quantity = parseInt(rawItem.quantity, 10);
+        if (!quantity || quantity <= 0) {
+          return res.status(400).json({
+            success: false,
+            message: `Invalid quantity for item ${rawItem.productName || rawItem.sku}`,
+          });
+        }
+        const prod = rawItem.product
+          ? await Product.findById(rawItem.product).catch(() => null)
+          : null;
+        if (!prod) {
+          return res.status(400).json({
+            success: false,
+            message: `Template item ${rawItem.productName || rawItem.sku || ''} must reference a valid catalog product.`.trim(),
+          });
+        }
+        if (!prod.isActive) {
+          return res.status(400).json({
+            success: false,
+            message: `Product ${prod.name} is not currently available for ordering.`,
+          });
+        }
+        if (prod.moq && quantity < prod.moq) {
+          return res.status(400).json({
+            success: false,
+            message: `Minimum order quantity for ${prod.name} is ${prod.moq}.`,
+          });
+        }
+        const unitPrice = round2(prod.basePrice * (1 - tierDiscountPercent));
+        items.push({
+          ...rawItem,
+          product: prod._id,
+          quantity,
+          unitPrice,
+          totalPrice: round2(unitPrice * quantity),
+          snapshot: {
+            ...(rawItem.snapshot || {}),
+            basePrice: prod.basePrice,
+            weightKg: prod.weightKg || 1.0,
+            pcsPerCarton: prod.pcsPerCarton || 20,
+            tierDiscountPercent: tierDiscountPercent * 100,
+            finishSurcharge: 0,
+            laserMarkingCost: 0,
+            packagingCost: 0,
+          },
+        });
+        totalQuantity += quantity;
+        subtotalAmount += prod.basePrice * quantity;
+        totalAmount += unitPrice * quantity;
+        estimatedWeightKg += (prod.weightKg || 1.0) * quantity;
+        estimatedCartons += Math.ceil(quantity / (prod.pcsPerCarton || 20));
+      }
+
+      subtotalAmount = round2(subtotalAmount);
+      totalAmount = round2(totalAmount);
+      totals = {
+        totalQuantity,
+        subtotalAmount,
+        discountPercent: tierDiscountPercent * 100,
+        discountAmount: round2(Math.max(0, subtotalAmount - totalAmount)),
+        totalAmount,
+        estimatedWeightKg: round2(estimatedWeightKg),
+        estimatedCartons,
+      };
+    } else {
+      // Staff: totals are sums of the template's STORED item prices —
+      // no catalog or tier repricing (see utils/draftOrder.js).
+      items = deepCopyItems(template.items).map((item) => ({
+        ...item,
+        totalPrice:
+          item.totalPrice ?? round2((Number(item.unitPrice) || 0) * (Number(item.quantity) || 0)),
+      }));
+      const totalQuantity = items.reduce((sum, it) => sum + (Number(it.quantity) || 0), 0);
+      const totalAmount = round2(items.reduce((sum, it) => sum + (Number(it.totalPrice) || 0), 0));
+      totals = {
         totalQuantity,
         subtotalAmount: totalAmount,
         discountPercent: 0,
@@ -134,7 +228,14 @@ export const createOrderFromTemplate = async (req, res) => {
         totalAmount,
         estimatedWeightKg: 0,
         estimatedCartons: 0,
-      },
+      };
+    }
+
+    const order = await saveDraftOrder({
+      userId: req.user._id,
+      orderType: 'Order',
+      items,
+      totals,
       currency: 'USD',
       currencyRate: 1.0,
       incoterm: 'FOB',

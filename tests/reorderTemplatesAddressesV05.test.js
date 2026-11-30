@@ -22,6 +22,7 @@ import addressRoutes from '../src/routes/addressRoutes.js';
 import { User } from '../src/models/User.js';
 import { Order } from '../src/models/Order.js';
 import { OrderTemplate } from '../src/models/OrderTemplate.js';
+import { Product } from '../src/models/Product.js';
 import { Address } from '../src/models/Address.js';
 import { Counter } from '../src/models/Counter.js';
 import { generateAccessToken } from '../src/utils/token.js';
@@ -285,10 +286,32 @@ describe('FEAT-05 — /api/templates', () => {
   });
 
   it('create-order produces a Draft with the template items and summed totals', async () => {
+    // C1 (review fix): buyer template lines are repriced from the
+    // catalog at create-order time, so the template must reference
+    // real products. Catalog prices match the stored ones (7.5 / 10,
+    // Standard tier = no discount), so the expected totals are the
+    // same sums as before the fix.
+    const hammer = await Product.create({
+      name: 'Template Hammer',
+      sku: 'TPL-HMR-001',
+      category: 'Tools',
+      basePrice: 7.5,
+      moq: 1,
+    });
+    const saw = await Product.create({
+      name: 'Template Saw',
+      sku: 'TPL-SAW-002',
+      category: 'Tools',
+      basePrice: 10,
+      moq: 1,
+    });
     const template = await OrderTemplate.create({
       user: owner._id,
       name: 'Restock',
-      items: templateItems,
+      items: [
+        { product: hammer._id, productName: 'Template Hammer', sku: 'TPL-HMR-001', quantity: 4, unitPrice: 7.5, totalPrice: 30 },
+        { product: saw._id, productName: 'Template Saw', sku: 'TPL-SAW-002', quantity: 2, unitPrice: 10, totalPrice: 20 },
+      ],
     });
 
     const res = await request(app)

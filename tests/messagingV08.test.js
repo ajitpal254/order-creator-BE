@@ -29,6 +29,7 @@ import orderRoutes from '../src/routes/orderRoutes.js';
 import authRoutes from '../src/routes/authRoutes.js';
 import { User } from '../src/models/User.js';
 import { Order } from '../src/models/Order.js';
+import { Product } from '../src/models/Product.js';
 import { Notification } from '../src/models/Notification.js';
 import { MessageLog } from '../src/models/MessageLog.js';
 import { generateAccessToken } from '../src/utils/token.js';
@@ -70,6 +71,9 @@ let mongod;
 let app;
 let buyer, buyerToken;
 let admin, adminToken;
+// C1 (review fix): buyer order lines must reference a real catalog
+// product; created once in beforeAll (products are not wiped per-test).
+let catalogProductId;
 
 const optInBuyer = async (phone = BUYER_PHONE) => {
   await User.updateOne(
@@ -92,6 +96,14 @@ beforeAll(async () => {
   buyerToken = generateAccessToken(buyer);
   admin = await User.create(makeUser({ role: 'admin' }));
   adminToken = generateAccessToken(admin);
+  const catalogProduct = await Product.create({
+    name: 'Test Hammer',
+    sku: 'TST-HMR-001',
+    category: 'Tools',
+    basePrice: 10,
+    moq: 1,
+  });
+  catalogProductId = catalogProduct._id;
 }, 60000);
 
 afterAll(async () => {
@@ -285,7 +297,7 @@ describe('FEAT-11 — order + quote wiring', () => {
       .post('/api/orders')
       .set('Authorization', `Bearer ${token}`)
       .send({
-        items: [{ productName: 'Test Hammer', sku: 'TST-HMR-001', quantity: 2, unitPrice: 10 }],
+        items: [{ product: catalogProductId, productName: 'Test Hammer', sku: 'TST-HMR-001', quantity: 2, unitPrice: 10 }],
         status: 'Submitted',
         orderType: 'Order',
         ...overrides,

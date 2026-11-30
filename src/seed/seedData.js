@@ -123,6 +123,21 @@ export const seedDatabase = async () => {
     }
 
     // 7. Seed Official H.A. Overseas Catalog with Authentic Live Images
+    //
+    // C4 (review fix): the catalog sync is BOOTSTRAP-ONLY. It runs when
+    // the products collection is empty, or when SEED_CATALOG=true is
+    // set explicitly (an operator-requested resync). On every other
+    // boot it is skipped entirely — previously the upsert below copied
+    // the hard-coded catalog over existing products on EVERY start, so
+    // admin price edits reverted and deleted products resurrected.
+    const existingProductCount = await Product.countDocuments({});
+    const skipCatalogSync = existingProductCount > 0 && process.env.SEED_CATALOG !== 'true';
+    if (skipCatalogSync) {
+      console.log(
+        `[Seed] Catalog sync skipped: ${existingProductCount} products already exist ` +
+          '(admin edits preserved). Set SEED_CATALOG=true to force a resync.'
+      );
+    }
     const officialCatalog = [
       // 1. Spanners
       {
@@ -488,8 +503,9 @@ export const seedDatabase = async () => {
       },
     ];
 
-    // Upsert or insert all products
-    for (const prod of officialCatalog) {
+    // Upsert or insert all products (only when the catalog sync runs —
+    // see the C4 gate above; a skipped sync touches nothing).
+    for (const prod of skipCatalogSync ? [] : officialCatalog) {
       const existing = await Product.findOne({ sku: prod.sku });
       if (existing) {
         Object.assign(existing, prod);
@@ -499,7 +515,9 @@ export const seedDatabase = async () => {
       }
     }
 
-    console.log(`[Seed] Synced ${officialCatalog.length} official products with authentic photos from haoverseas.com.`);
+    if (!skipCatalogSync) {
+      console.log(`[Seed] Synced ${officialCatalog.length} official products with authentic photos from haoverseas.com.`);
+    }
     console.log('[Seed] Database initialization completed.');
   } catch (error) {
     console.error('[Seed Error] Failed to seed database:', error.message);
