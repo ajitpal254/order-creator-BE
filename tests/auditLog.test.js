@@ -187,11 +187,19 @@ describe('SEC-10 — audit rows on mutations', () => {
   });
 
   it('writes a row on order status change with before/after status', async () => {
+    // C1 (review fix): buyer lines must reference a real catalog product.
+    const prod = await Product.create({
+      name: 'Test Hammer',
+      sku: 'TST-HMR-001',
+      category: 'Tools',
+      basePrice: 10,
+      moq: 1,
+    });
     const created = await request(app)
       .post('/api/orders')
       .set('Authorization', `Bearer ${buyerToken}`)
       .send({
-        items: [{ productName: 'Test Hammer', sku: 'TST-HMR-001', quantity: 2, unitPrice: 10 }],
+        items: [{ product: prod._id, productName: 'Test Hammer', sku: 'TST-HMR-001', quantity: 2, unitPrice: 10 }],
         status: 'Draft',
         orderType: 'Order',
       });

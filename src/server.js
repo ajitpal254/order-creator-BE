@@ -32,6 +32,7 @@ import trackingRoutes from './routes/trackingRoutes.js';
 import assistantRoutes from './routes/assistantRoutes.js';
 import { startOutboxWorker } from './services/outbox.js';
 import { sanitizeMongoInput } from './middleware/mongoSanitize.js';
+import { createPublicUploadsHandler } from './middleware/publicUploads.js';
 import { jsonBodyParser, urlencodedBodyParser } from './middleware/bodyParsers.js';
 import { readyHandler, docsHandler } from './utils/metaHandlers.js';
 import { initSentry } from './utils/sentry.js';
@@ -149,9 +150,17 @@ app.use((req, res, next) => {
   next();
 });
 
-// Static uploads folder
+// Uploads folder — H1 (review fix): NOT a blanket static mount.
+// Only admin-uploaded product images (prod_*) stay public, because the
+// unauthenticated catalog serves their URLs. Generated order documents
+// (order-docs/<orderId>/<type>_v<n>.pdf — predictable paths) and
+// payment proofs (pay_*) are reachable ONLY through authenticated,
+// ownership/role-checked routes:
+//   GET /api/orders/:id/documents/:docId/download
+//   GET /api/payments/:id/proof
+// Everything else under /uploads falls through to the 404 handler.
 const uploadPath = path.resolve(process.cwd(), 'uploads');
-app.use('/uploads', express.static(uploadPath));
+app.use('/uploads', createPublicUploadsHandler(uploadPath));
 
 // Rate Limiting
 const authLimiter = rateLimit({

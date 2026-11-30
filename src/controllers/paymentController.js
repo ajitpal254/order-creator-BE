@@ -1,6 +1,8 @@
 import crypto from 'crypto';
+import path from 'path';
 import { Payment } from '../models/Payment.js';
 import { Order } from '../models/Order.js';
+import { storage } from '../services/storage.js';
 import { notify } from '../services/notify.js';
 import { enqueueEmail } from '../services/outbox.js';
 import { parsePagination, paginatedResponse } from '../utils/paginate.js';
@@ -69,6 +71,23 @@ export const requestPayment = async (req, res) => {
     if (!isOwner && !isStaff(req.user)) return notFound(res, 'Order not found');
 
     const currency = order.currency || 'USD';
+
+    // H5 (review fix): a payment request may not exceed the order's
+    // outstanding balance — the order total minus payments already
+    // CONFIRMED against it. (Deliberately NOT the invoice balance:
+    // confirmed payments never write to the invoice in this flow.)
+    const confirmedAgg = await Payment.aggregate([
+      { $match: { order: order._id, status: 'confirmed' } },
+      { $group: { _id: null, total: { $sum: '$amount' } } },
+    ]);
+    const confirmedTotal = confirmedAgg[0]?.total || 0;
+    const outstanding = parseFloat(((order.totalAmount || 0) - confirmedTotal).toFixed(2));
+    if (numericAmount > outstanding + 1e-9) {
+      return res.status(400).json({
+        success: false,
+        message: `Amount exceeds the outstanding balance of ${outstanding} ${currency} for this order`,
+      });
+    }
 
     if (method === 'card') {
       if (!process.env.STRIPE_SECRET_KEY) {
@@ -164,6 +183,54 @@ export const uploadProofHandler = async (req, res) => {
   }
 };
 
+const PROOF_CONTENT_TYPES = {
+  '.pdf': 'application/pdf',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+};
+
+// @desc Download a payment proof (H1: proofs are no longer served from
+// the public /uploads mount — this authenticated route is the only way
+// in; the payment's buyer or any staff member may fetch it, everyone
+// else gets a 404, mirroring the payments ownership semantics).
+// @route GET /api/payments/:id/proof
+export const downloadProof = async (req, res) => {
+  try {
+    const payment = await Payment.findById(req.params.id).catch(() => null);
+    if (!payment || !payment.proofFile) return notFound(res, 'Payment proof not found');
+    const isOwner = payment.buyer?.toString() === req.user._id.toString();
+    if (!isOwner && !isStaff(req.user)) return notFound(res, 'Payment proof not found');
+
+    let stream;
+    try {
+      stream = await storage.getStream(payment.proofFile);
+    } catch {
+      return notFound(res, 'Payment proof not found');
+    }
+
+    const contentType =
+      PROOF_CONTENT_TYPES[path.extname(payment.proofFile).toLowerCase()] ||
+      'application/octet-stream';
+    const safeName = (payment.proofOriginalName || 'payment-proof').replace(/[^\w.\- ]+/g, '');
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
+    stream.on('error', (err) => {
+      logger.error('Error streaming payment proof', { error: err.message });
+      if (!res.headersSent) {
+        res.status(500).json({ success: false, message: 'Error downloading proof' });
+      } else {
+        res.destroy(err);
+      }
+    });
+    return stream.pipe(res);
+  } catch (error) {
+    logger.error('downloadProof error', { error: error.message });
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
 // @route POST /api/payments/:id/confirm
 export const confirmPayment = async (req, res) => {
   try {
@@ -192,6 +259,17 @@ export const rejectPayment = async (req, res) => {
   try {
     const payment = await Payment.findById(req.params.id);
     if (!payment) return notFound(res);
+    // H5 (review fix): status guard — a CONFIRMED payment can never be
+    // flipped to failed afterwards, and rejection is only possible from
+    // a pending/initiated state (initiated / pending_proof /
+    // proof_submitted). Terminal states (confirmed, failed, refunded)
+    // reject the transition with 400.
+    if (!['initiated', 'pending_proof', 'proof_submitted'].includes(payment.status)) {
+      return res.status(400).json({
+        success: false,
+        message: `Cannot reject a payment in status ${payment.status}`,
+      });
+    }
     payment.status = 'failed';
     payment.rejectReason = req.body?.reason || '';
     await payment.save();

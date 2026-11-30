@@ -100,6 +100,16 @@ export const createOrder = async (req, res) => {
     const tierDiscountPercent = getTierDiscountPercent(userTier);
     const currencyMultiplier = CURRENCY_RATES[currency] || 1.0;
 
+    // C1 (review fix): pricing is server-side for non-staff callers.
+    // A buyer line MUST reference an existing, active catalog product
+    // and its price ALWAYS comes from the catalog — the browser-sent
+    // unitPrice is ignored. Previously the client price was the default
+    // and was only overridden when a product id happened to resolve, so
+    // a buyer could order at any price by omitting/bogusing the id.
+    // Staff keep the legacy custom-line workflow (no product, explicit
+    // price) — their lines are priced by a trusted operator.
+    const isStaff = STAFF_ROLES.includes(req.user.role);
+
     let totalQuantity = 0;
     let subtotalAmount = 0;
     let estimatedWeightKg = 0;
@@ -116,18 +126,43 @@ export const createOrder = async (req, res) => {
         });
       }
 
-      // Base pricing & weights
+      let prod = null;
+      if (item.product) {
+        prod = await Product.findById(item.product).catch(() => null);
+      }
+
+      if (!isStaff) {
+        if (!prod) {
+          return res.status(400).json({
+            success: false,
+            message: `Item ${item.productName || item.sku || ''} must reference a valid catalog product.`.trim(),
+          });
+        }
+        if (!prod.isActive) {
+          return res.status(400).json({
+            success: false,
+            message: `Product ${prod.name} is not currently available for ordering.`,
+          });
+        }
+        if (prod.moq && quantity < prod.moq) {
+          return res.status(400).json({
+            success: false,
+            message: `Minimum order quantity for ${prod.name} is ${prod.moq}.`,
+          });
+        }
+      }
+
+      // Base pricing & weights: catalog price wins whenever a product
+      // resolved (for staff too); the client-sent price is only honoured
+      // for staff custom lines without a product.
       let basePriceUsd = Number(item.unitPrice) || 0;
       let weightKg = 1.0;
       let pcsPerCarton = 20;
 
-      if (item.product) {
-        const prod = await Product.findById(item.product);
-        if (prod) {
-          basePriceUsd = prod.basePrice ?? basePriceUsd;
-          weightKg = prod.weightKg || 1.0;
-          pcsPerCarton = prod.pcsPerCarton || 20;
-        }
+      if (prod) {
+        basePriceUsd = prod.basePrice ?? basePriceUsd;
+        weightKg = prod.weightKg || 1.0;
+        pcsPerCarton = prod.pcsPerCarton || 20;
       }
 
       // Apply distributor discount
@@ -141,7 +176,7 @@ export const createOrder = async (req, res) => {
       estimatedCartons += Math.ceil(quantity / pcsPerCarton);
 
       validatedItems.push({
-        product: item.product || null,
+        product: prod ? prod._id : null,
         productName: item.productName || 'Hand Tool',
         sku: item.sku || 'N/A',
         size: item.size || 'Standard',

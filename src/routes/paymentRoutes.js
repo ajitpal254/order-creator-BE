@@ -2,6 +2,7 @@ import express from 'express';
 import {
   requestPayment,
   uploadProofHandler,
+  downloadProof,
   confirmPayment,
   rejectPayment,
   listPaymentsForOrder,
@@ -22,6 +23,9 @@ router.post('/webhook/stripe', stripeWebhook);
 router.post('/request', protect, requestPayment);
 router.get('/order/:orderId', protect, listPaymentsForOrder);
 router.post('/:id/proof', protect, uploadProof.single('proof'), uploadProofHandler);
+// H1: proofs are no longer public under /uploads — authenticated
+// download for the payment's buyer or staff only.
+router.get('/:id/proof', protect, downloadProof);
 router.post('/:id/confirm', protect, authorizeRoles(...STAFF_ROLES), confirmPayment);
 router.post('/:id/reject', protect, authorizeRoles(...STAFF_ROLES), rejectPayment);
 

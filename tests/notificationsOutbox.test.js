@@ -36,6 +36,7 @@ import orderRoutes from '../src/routes/orderRoutes.js';
 import notificationRoutes from '../src/routes/notificationRoutes.js';
 import { User } from '../src/models/User.js';
 import { Order } from '../src/models/Order.js';
+import { Product } from '../src/models/Product.js';
 import { EmailOutbox } from '../src/models/EmailOutbox.js';
 import { Notification } from '../src/models/Notification.js';
 import { generateAccessToken } from '../src/utils/token.js';
@@ -79,6 +80,9 @@ let app;
 let buyer, buyerToken;
 let other;
 let admin, adminToken;
+// C1 (review fix): buyer order lines must reference a real catalog
+// product; created once in beforeAll (products are not wiped per-test).
+let catalogProductId;
 
 beforeAll(async () => {
   // Guarantee the simulated mail path for the real-transport tests.
@@ -92,6 +96,14 @@ beforeAll(async () => {
   other = await User.create(makeUser());
   admin = await User.create(makeUser({ role: 'admin' }));
   adminToken = generateAccessToken(admin);
+  const catalogProduct = await Product.create({
+    name: 'Test Hammer',
+    sku: 'TST-HMR-001',
+    category: 'Tools',
+    basePrice: 10,
+    moq: 1,
+  });
+  catalogProductId = catalogProduct._id;
 }, 60000);
 
 afterAll(async () => {
@@ -375,7 +387,7 @@ describe('FEAT-01 — order wiring', () => {
       .post('/api/orders')
       .set('Authorization', `Bearer ${token}`)
       .send({
-        items: [{ productName: 'Test Hammer', sku: 'TST-HMR-001', quantity: 2, unitPrice: 10 }],
+        items: [{ product: catalogProductId, productName: 'Test Hammer', sku: 'TST-HMR-001', quantity: 2, unitPrice: 10 }],
         status: 'Submitted',
         orderType: 'Order',
         ...overrides,

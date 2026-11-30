@@ -81,15 +81,26 @@ beforeEach(async () => {
   await Counter.deleteMany({});
 });
 
-const postDraftOrder = (orderType = 'Order') =>
-  request(app)
+// C1 (review fix): buyer order lines must reference a real catalog
+// product — create one per call (unique SKU; products are not wiped
+// between tests in this file) and order against it.
+const postDraftOrder = async (orderType = 'Order') => {
+  const prod = await Product.create({
+    name: 'Test Hammer',
+    sku: `TST-HMR-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    category: 'Tools',
+    basePrice: 10,
+    moq: 1,
+  });
+  return request(app)
     .post('/api/orders')
     .set('Authorization', `Bearer ${buyerToken}`)
     .send({
-      items: [{ productName: 'Test Hammer', sku: 'TST-HMR-001', quantity: 2, unitPrice: 10 }],
+      items: [{ product: prod._id, productName: 'Test Hammer', sku: prod.sku, quantity: 2, unitPrice: 10 }],
       status: 'Draft',
       orderType,
     });
+};
 
 // ── SEC-12: atomic counter IDs ─────────────────────────────────────────────
 describe('SEC-12 — Counter model', () => {
