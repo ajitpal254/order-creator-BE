@@ -1,4 +1,5 @@
 import { AssistantConversation } from '../../models/AssistantConversation.js';
+import { AssistantProposal, serializeProposalBrief } from '../../models/AssistantProposal.js';
 import { executeToolByName, toolSchemas } from './tools.js';
 import { rulesProvider } from './rulesProvider.js';
 import { cloudflareProvider } from './cloudflareProvider.js';
@@ -93,16 +94,30 @@ export const handleAssistantMessage = async ({ user, message, conversationId }) 
   }
 
   const toolCallsMade = [];
+  // FEAT-16 Stage 3 (v1.0): when a tool result carries a proposalId,
+  // the (serialized) proposal is surfaced on the response so the
+  // client can render a confirm/dismiss affordance. The proposal is
+  // the ONLY write path — tools themselves never create orders.
+  let surfacedProposal = null;
   const executeTool = async (name, args = {}) => {
     toolCallsMade.push({ name, at: new Date() });
-    return executeToolByName(user, name, args);
+    const toolResult = await executeToolByName(user, name, args);
+    if (toolResult?.proposalId) {
+      try {
+        const proposal = await AssistantProposal.findById(toolResult.proposalId).lean();
+        if (proposal) surfacedProposal = serializeProposalBrief(proposal);
+      } catch {
+        // Surfacing is additive — a load failure must not break the reply.
+      }
+    }
+    return toolResult;
   };
 
   const history = [
     ...(conversation.messages || []).map((m) => ({ role: m.role, content: m.content })),
     { role: 'user', content: message },
   ];
-  const schemas = toolSchemas();
+  const schemas = toolSchemas(user);
 
   let result;
   let usedProvider = providerName;
@@ -140,5 +155,6 @@ export const handleAssistantMessage = async ({ user, message, conversationId }) 
     reply,
     chips: result?.chips || [],
     provider: usedProvider,
+    proposal: surfacedProposal,
   };
 };
