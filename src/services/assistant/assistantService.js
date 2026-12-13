@@ -5,6 +5,7 @@ import { rulesProvider } from './rulesProvider.js';
 import { cloudflareProvider } from './cloudflareProvider.js';
 import { geminiProvider } from './geminiProvider.js';
 import { netlifyProvider } from './netlifyProvider.js';
+import { anthropicProvider } from './anthropicProvider.js';
 import { logger } from '../../utils/logger.js';
 
 /**
@@ -12,7 +13,7 @@ import { logger } from '../../utils/logger.js';
  *
  * Env vars (see .env.example):
  *   ASSISTANT_PROVIDER   'rules' (default) | 'cloudflare' | 'gemini' |
- *                        'netlify'. Unset/unknown => rules, ZERO
+ *                        'netlify' | 'anthropic'. Unset/unknown => rules, ZERO
  *                        external calls.
  *   ASSISTANT_MODEL      Model id for the Stage-2 provider.
  *   ASSISTANT_DAILY_CAP  Max user messages per user per day before the
@@ -36,6 +37,7 @@ const PROVIDERS = {
   cloudflare: cloudflareProvider,
   gemini: geminiProvider,
   netlify: netlifyProvider,
+  anthropic: anthropicProvider,
 };
 
 export const resolveProviderName = () => {
