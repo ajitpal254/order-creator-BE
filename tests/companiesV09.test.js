@@ -19,11 +19,9 @@
  *   pending; the creator is notified on approve/reject.
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
-import request from 'supertest';
 import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import express from 'express';
-import cookieParser from 'cookie-parser';
 
 import { sanitizeMongoInput } from '../src/middleware/mongoSanitize.js';
 import { jsonBodyParser, urlencodedBodyParser } from '../src/middleware/bodyParsers.js';
@@ -32,6 +30,7 @@ import orderRoutes from '../src/routes/orderRoutes.js';
 import companyRoutes from '../src/routes/companyRoutes.js';
 import { User } from '../src/models/User.js';
 import { Order } from '../src/models/Order.js';
+import { Product } from '../src/models/Product.js';
 import { Company, CompanyMember } from '../src/models/Company.js';
 import { Notification } from '../src/models/Notification.js';
 import { EmailOutbox } from '../src/models/EmailOutbox.js';
@@ -104,7 +103,7 @@ const placeOrder = async (token, { companyId, unitPrice }) => {
     .post('/api/orders')
     .set(auth(token))
     .send({
-      items: [{ productName: 'Test Hammer', sku: 'TST-HMR-001', quantity: 1, unitPrice }],
+      items: [{ productName: 'Test Hammer', sku: 'TST-HMR-001', product: testProductId, quantity: 1, unitPrice }],
       ...(companyId ? { companyId } : {}),
     });
   expect(res.status).toBe(201);
@@ -119,7 +118,7 @@ const confirmOrder = (orderId) =>
 
 beforeAll(async () => {
   mongod = await MongoMemoryServer.create();
-  await mongoose.connect(mongod.getUri());
+  await mongoose.connect(mongod.getURI);
   app = buildTestApp();
   owner = await User.create(makeUser({ customerName: 'Olivia Owner' }));
   ownerToken = generateAccessToken(owner);
@@ -133,6 +132,9 @@ beforeAll(async () => {
   outsiderToken = generateAccessToken(outsider);
   admin = await User.create(makeUser({ role: 'admin' }));
   adminToken = generateAccessToken(admin);
+  // Seed a catalog product for order creation tests
+  const catalogProduct = await Product.create({ name: 'Test Hammer', sku: 'TST-HMR-001', category: 'Hand Tools', basePrice: 10, isActive: true });
+  testProductId = catalogProduct._id;
 }, 60000);
 
 afterAll(async () => {
@@ -420,7 +422,7 @@ describe('FEAT-10 — company orders list', () => {
     expect(res.body.data[0]._id).toBe(order._id);
   });
 
-  it('a non-member gets 404 on the company orders list', async () => {
+  it 'a non-member gets 404 on the company orders list', async () => {
     const company = await setupCompany();
     const res = await request(app).get(`/api/companies/${company._id}/orders`).set(auth(outsiderToken));
     expect(res.status).toBe(404);
