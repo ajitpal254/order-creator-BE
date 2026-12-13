@@ -30,6 +30,9 @@ import paymentRoutes from './routes/paymentRoutes.js';
 import { stripeWebhook } from './controllers/paymentController.js';
 import trackingRoutes from './routes/trackingRoutes.js';
 import assistantRoutes from './routes/assistantRoutes.js';
+import companyRoutes from './routes/companyRoutes.js';
+import gstRoutes from './routes/gstRoutes.js';
+import publicRoutes from './routes/publicRoutes.js';
 import { startOutboxWorker } from './services/outbox.js';
 import { sanitizeMongoInput } from './middleware/mongoSanitize.js';
 import { createPublicUploadsHandler } from './middleware/publicUploads.js';
@@ -65,6 +68,14 @@ const __dirname = path.dirname(__filename);
 
 const app = express();
 const PORT = process.env.PORT || 5000;
+
+// Behind exactly one proxy hop (Render): trust X-Forwarded-For so
+// req.ip is the real client. Without this, express-rate-limit throws
+// ERR_ERL_UNEXPECTED_X_FORWARDED_FOR and every visitor shares one
+// rate-limit bucket (the proxy's IP); audit logs also record the
+// proxy instead of the client. Never use `true` here — that would
+// let clients spoof their IP through extra forwarded hops.
+app.set('trust proxy', 1);
 
 // Security & Middleware
 app.use(
@@ -175,6 +186,8 @@ app.use('/api/attributes', attributeRoutes);
 app.use('/api/products', productRoutes);
 app.use('/api/orders', orderRoutes);
 app.use('/api/invoices', invoiceRoutes);
+app.use('/api/invoices', gstRoutes);
+app.use('/api/public', publicRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/reports', reportRoutes);
@@ -185,6 +198,7 @@ app.use('/api/addresses', addressRoutes);
 app.use('/api/payments', paymentRoutes);
 app.use('/api/track', trackingRoutes);
 app.use('/api/assistant', assistantRoutes);
+app.use('/api/companies', companyRoutes);
 
 
 // Root Endpoint & Health Checks
