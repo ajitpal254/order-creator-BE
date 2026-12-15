@@ -42,7 +42,7 @@ describe('createInvoiceSchema — valid payloads', () => {
 
   it('defaults missing fields correctly', async () => {
     const parsed = await createInvoiceSchema.parseAsync({});
-    expect(parsed.docType).toBe('commercial_invoice');
+    expect(parsed.docType).toBe('standard_invoice');
     expect(parsed.currency).toBe('USD');
     expect(parsed.incoterm).toBe('FOB');
     expect(parsed.discountType).toBe('amount');

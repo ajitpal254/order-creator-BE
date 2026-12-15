@@ -189,11 +189,13 @@ describe('Public API endpoints', () => {
   });
 
   it('order create via key lands owned by the key owner with server-computed totals', async () => {
+    // Server-side pricing only accepts catalog products.
+    const hammer = await Product.create({ name: 'Hammer', sku: 'HAM-1', category: 'Tools', moq: 1, basePrice: 50 });
     const { key } = await createKeyViaApi(buyerToken, ['orders:write']);
     const res = await request(app)
       .post('/api/public/v1/orders')
       .set('X-API-Key', key)
-      .send({ items: [{ productName: 'Hammer', sku: 'HAM-1', quantity: 2, unitPrice: 50 }] });
+      .send({ items: [{ productName: 'Hammer', sku: 'HAM-1', product: hammer._id, quantity: 2, unitPrice: 50 }] });
     expect(res.status).toBe(201);
     expect(res.body.order.user.toString()).toBe(buyer._id.toString());
     expect(res.body.order.totalAmount).toBe(100);
@@ -464,10 +466,11 @@ describe('Event emission from order flows', () => {
       events: ['order.created'],
       secret: 'whsec_created',
     });
+    const hammer = await Product.create({ name: 'Hammer', sku: 'HAM-1', category: 'Tools', moq: 1, basePrice: 10 });
     const res = await request(app)
       .post('/api/orders')
       .set('Authorization', `Bearer ${buyerToken}`)
-      .send({ items: [{ productName: 'Hammer', sku: 'HAM-1', quantity: 1, unitPrice: 10 }] });
+      .send({ items: [{ productName: 'Hammer', sku: 'HAM-1', product: hammer._id, quantity: 1, unitPrice: 10 }] });
     expect(res.status).toBe(201);
     const delivery = await WebhookDelivery.findOne({ owner: buyer._id, event: 'order.created' });
     expect(delivery).toBeTruthy();

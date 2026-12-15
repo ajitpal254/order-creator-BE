@@ -18,8 +18,8 @@
  * - Notifications: approvers/owners (not the creator) are notified on
  *   pending; the creator is notified on approve/reject.
  */
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import request from 'supertest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import express from 'express';
@@ -32,6 +32,7 @@ import orderRoutes from '../src/routes/orderRoutes.js';
 import companyRoutes from '../src/routes/companyRoutes.js';
 import { User } from '../src/models/User.js';
 import { Order } from '../src/models/Order.js';
+import { Product } from '../src/models/Product.js';
 import { Company, CompanyMember } from '../src/models/Company.js';
 import { Notification } from '../src/models/Notification.js';
 import { EmailOutbox } from '../src/models/EmailOutbox.js';
@@ -72,6 +73,7 @@ let approver, approverToken;
 let finance, financeToken;
 let outsider, outsiderToken;
 let admin, adminToken;
+let testProductId;
 
 const auth = (token) => ({ Authorization: `Bearer ${token}` });
 
@@ -104,7 +106,7 @@ const placeOrder = async (token, { companyId, unitPrice }) => {
     .post('/api/orders')
     .set(auth(token))
     .send({
-      items: [{ productName: 'Test Hammer', sku: 'TST-HMR-001', quantity: 1, unitPrice }],
+      items: [{ productName: 'Test Hammer', sku: 'TST-HMR-001', product: testProductId, quantity: unitPrice }], // catalog price is $1, so total == unitPrice
       ...(companyId ? { companyId } : {}),
     });
   expect(res.status).toBe(201);
@@ -133,6 +135,9 @@ beforeAll(async () => {
   outsiderToken = generateAccessToken(outsider);
   admin = await User.create(makeUser({ role: 'admin' }));
   adminToken = generateAccessToken(admin);
+  // Seed a catalog product for order creation tests
+  const catalogProduct = await Product.create({ name: 'Test Hammer', sku: 'TST-HMR-001', category: 'Hand Tools', basePrice: 1, moq: 1, isActive: true });
+  testProductId = catalogProduct._id;
 }, 60000);
 
 afterAll(async () => {
