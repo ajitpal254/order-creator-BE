@@ -292,4 +292,3 @@ export const updateAddressSchema = z.object({
 export const voidInvoiceSchema = z.object({
   reason: z.string().min(3, 'A valid reason (minimum 3 characters) is required to void an invoice'),
 });
-

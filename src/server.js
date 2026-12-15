@@ -263,6 +263,7 @@ const startServer = async () => {
     registerBuiltinJobs();
     await startQueue();
     scheduleRecurring('email.outbox.process', OUTBOX_INTERVAL_MS);
+    scheduleRecurring('invoices.overdue.sweep', 6 * 60 * 60 * 1000);
     await seedDatabase();
 
     const HOST = '0.0.0.0';

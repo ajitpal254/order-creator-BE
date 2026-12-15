@@ -20,7 +20,6 @@ export const generateOrderPdf = (order) => {
       });
 
       const PAGE_WIDTH = 595.28;
-      const PAGE_HEIGHT = 841.89;
       const MARGIN = 40;
       const CONTENT_WIDTH = PAGE_WIDTH - MARGIN * 2; // 515.28
 

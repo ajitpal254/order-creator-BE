@@ -80,7 +80,7 @@ export function calculateInvoiceTotals(invoiceData) {
   const recipientStateCode = invoiceData.recipientStateCode || '';
   const isIgst = !(senderStateCode && recipientStateCode && senderStateCode === recipientStateCode);
 
-  let taxAmount = 0;
+  let taxAmount;
   let igstAmount = 0;
   let cgstAmount = 0;
   let sgstAmount = 0;

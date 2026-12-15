@@ -199,6 +199,38 @@ describe('B2 queue — built-in jobs', () => {
     await AssistantConversation.deleteMany({});
   });
 
+  it('invoices.overdue.sweep flips past-due sent/partial invoices to overdue only', async () => {
+    const coll = mongoose.connection.collection('invoices');
+    const user = new mongoose.Types.ObjectId();
+    const past = new Date(Date.now() - 86400000);
+    const future = new Date(Date.now() + 86400000);
+    await coll.insertMany([
+      { user, invoiceNumber: 'T-1', status: 'sent', dueDate: past, balanceDue: 5 },
+      { user, invoiceNumber: 'T-2', status: 'partial', dueDate: past, balanceDue: 5 },
+      { user, invoiceNumber: 'T-3', status: 'sent', dueDate: future, balanceDue: 5 },
+      { user, invoiceNumber: 'T-4', status: 'paid', dueDate: past, balanceDue: 0 },
+    ]);
+    await enqueueJob('invoices.overdue.sweep');
+    const done = await waitFor(async () => (await coll.countDocuments({ status: 'overdue' })) === 2);
+    expect(done).toBe(true);
+    expect((await coll.findOne({ invoiceNumber: 'T-3' })).status).toBe('sent');
+    expect((await coll.findOne({ invoiceNumber: 'T-4' })).status).toBe('paid');
+
+    // Notify exactly once per flipped invoice; a second sweep run must
+    // neither re-flip nor re-notify (atomic status-guarded update).
+    const notifs = mongoose.connection.collection('notifications');
+    const notified = await waitFor(
+      async () => (await notifs.countDocuments({ type: 'invoice_overdue' })) === 2
+    );
+    expect(notified).toBe(true);
+    await enqueueJob('invoices.overdue.sweep');
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(await notifs.countDocuments({ type: 'invoice_overdue' })).toBe(2);
+    expect(await coll.countDocuments({ status: 'overdue' })).toBe(2);
+    await notifs.deleteMany({ type: 'invoice_overdue' });
+    await coll.deleteMany({});
+  });
+
   it('registerBuiltinJobs is idempotent', () => {
     expect(() => { registerBuiltinJobs(); registerBuiltinJobs(); }).not.toThrow();
   });
