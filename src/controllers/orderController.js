@@ -811,6 +811,41 @@ export const updateOrderStatus = async (req, res) => {
       updatedBy: req.user.username,
     });
 
+    // Trigger native Invoice generation on Confirmed status
+    if (status === ORDER_STATES.CONFIRMED) {
+      ensureOrderInvoice(order)
+        .then(async (invResult) => {
+          order.invoice = invResult;
+          await order.save();
+          logger.info(`Native invoice generated for #${order.orderNumber}: ${invResult.invoiceId}`);
+        })
+        .catch((err) => {
+          logger.warn(`Failed to auto-generate native invoice for #${order.orderNumber}`, { error: err.message });
+        });
+    }
+
+    if (status) {
+      sendStatusUpdateEmail({
+        order,
+        user: order.user,
+        newStatus: order.status,
+        note,
+      }).catch((err) =>
+        logger.error('Failed to send status update email', { error: err.message })
+      );
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: `Order status updated to ${order.status}`,
+      data: order,
+    });
+  } catch (error) {
+    logger.error('Error updating order status', { error: error.message });
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
 // Helper to automatically generate or link native Invoice record
 const ensureOrderInvoice = async (order) => {
   let existingInvoice = await Invoice.findOne({ order: order._id });
@@ -894,41 +929,6 @@ const ensureOrderInvoice = async (order) => {
     lastAttemptAt: new Date(),
     error: null,
   };
-};
-
-    // Trigger native Invoice generation on Confirmed status
-    if (status === ORDER_STATES.CONFIRMED) {
-      ensureOrderInvoice(order)
-        .then(async (invResult) => {
-          order.invoice = invResult;
-          await order.save();
-          logger.info(`Native invoice generated for #${order.orderNumber}: ${invResult.invoiceId}`);
-        })
-        .catch((err) => {
-          logger.warn(`Failed to auto-generate native invoice for #${order.orderNumber}`, { error: err.message });
-        });
-    }
-
-    if (status) {
-      sendStatusUpdateEmail({
-        order,
-        user: order.user,
-        newStatus: order.status,
-        note,
-      }).catch((err) =>
-        logger.error('Failed to send status update email', { error: err.message })
-      );
-    }
-
-    return res.status(200).json({
-      success: true,
-      message: `Order status updated to ${order.status}`,
-      data: order,
-    });
-  } catch (error) {
-    logger.error('Error updating order status', { error: error.message });
-    return res.status(500).json({ success: false, message: error.message });
-  }
 };
 
 // @desc Retry pending invoice synchronization (Admin & Background job)

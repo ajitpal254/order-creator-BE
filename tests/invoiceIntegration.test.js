@@ -15,7 +15,6 @@ import { MongoMemoryServer } from 'mongodb-memory-server';
 // We need to import the app without starting the server.
 // Server bootstraps DB connection internally, so we replicate the middleware setup.
 import express from 'express';
-import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import { sanitizeMongoInput } from '../src/middleware/mongoSanitize.js';
 import authRoutes from '../src/routes/authRoutes.js';
