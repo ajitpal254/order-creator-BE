@@ -19,7 +19,7 @@ import { Order } from '../src/models/Order.js';
 import { Product } from '../src/models/Product.js';
 import { generateAccessToken } from '../src/utils/token.js';
 
-let mongod, app, token;
+let mongod, app, token, adminToken;
 
 beforeAll(async () => {
   mongod = await MongoMemoryServer.create();
@@ -41,6 +41,8 @@ beforeAll(async () => {
     role: 'user',
   });
   token = generateAccessToken(user);
+  const admin = await User.create({ ...user.toObject(), _id: undefined, username: 'bulk_admin', email: 'bulkadmin@example.com', role: 'admin', password: 'longpassword1' });
+  adminToken = generateAccessToken(admin);
   await Product.create({ name: 'Hammer', sku: 'BULK-1', category: 'Tools', basePrice: 7, moq: 10 });
 }, 60000);
 
@@ -70,5 +72,20 @@ describe('POST /api/orders/bulk-validate', () => {
     expect((await post([])).status).toBe(400);
     const res = await request(app).post('/api/orders/bulk-validate').send({ rows: [{ sku: 'a', quantity: 1 }] });
     expect(res.status).toBe(401);
+  });
+});
+
+describe('GET /api/orders/stats/overview', () => {
+  it('reports pending approvals and overdue invoices', async () => {
+    await mongoose.connection.collection('invoices').insertMany([
+      { invoiceNumber: 'S-1', status: 'overdue', balanceDue: 40 },
+      { invoiceNumber: 'S-2', status: 'overdue', balanceDue: 2.5 },
+      { invoiceNumber: 'S-3', status: 'paid', balanceDue: 0 },
+    ]);
+    const res = await request(app).get('/api/orders/stats/overview').set('Authorization', `Bearer ${adminToken}`);
+    expect(res.status).toBe(200);
+    expect(res.body.stats.overdueInvoices).toEqual({ count: 2, total: 42.5 });
+    expect(res.body.stats.pendingApprovals).toBe(0);
+    expect(res.body.stats.revenueByCurrency).toEqual({});
   });
 });

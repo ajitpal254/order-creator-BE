@@ -1001,6 +1001,15 @@ export const getOrderStats = async (req, res) => {
       { $group: { _id: null, total: { $sum: '$totalAmount' }, totalUnits: { $sum: '$totalQuantity' } } },
     ]);
 
+    const revenueByCurrency = await Order.aggregate([
+      { $match: { status: { $nin: [ORDER_STATES.DRAFT, ORDER_STATES.CANCELLED] }, orderType: 'Order' } },
+      { $group: { _id: { $ifNull: ['$currency', 'USD'] }, total: { $sum: '$totalAmount' } } },
+    ]);
+    const pendingApprovals = await Order.countDocuments({ approvalStatus: 'pending' });
+    const overdueAgg = await Invoice.aggregate([
+      { $match: { status: 'overdue' } },
+      { $group: { _id: null, count: { $sum: 1 }, total: { $sum: '$balanceDue' } } },
+    ]);
     const revenue = totalRevenueAgg[0]?.total || 0;
     const units = totalRevenueAgg[0]?.totalUnits || 0;
 
@@ -1015,6 +1024,9 @@ export const getOrderStats = async (req, res) => {
         closedOrders,
         totalRevenueUsd: parseFloat(revenue.toFixed(2)),
         totalUnitsExported: units,
+        revenueByCurrency: Object.fromEntries(revenueByCurrency.map((r) => [r._id, parseFloat(r.total.toFixed(2))])),
+        pendingApprovals,
+        overdueInvoices: { count: overdueAgg[0]?.count || 0, total: parseFloat((overdueAgg[0]?.total || 0).toFixed(2)) },
       },
     });
   } catch (error) {
