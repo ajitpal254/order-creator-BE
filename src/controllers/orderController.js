@@ -1180,27 +1180,3 @@ export const getOrderTrackingLink = async (req, res) => {
     return res.status(500).json({ success: false, message: error.message });
   }
 };
-
-// @desc Validate bulk rows (sku, quantity) against the catalog; creates nothing
-// @route POST /api/orders/bulk-validate
-export const bulkValidateRows = async (req, res) => {
-  try {
-    const { rows } = req.body;
-    const products = await Product.find({ sku: { $in: rows.map((r) => r.sku) }, isActive: true });
-    const bySku = new Map(products.map((p) => [p.sku, p]));
-    const items = [];
-    const errors = [];
-    rows.forEach((r, i) => {
-      const p = bySku.get(r.sku);
-      if (!p) return errors.push({ row: i + 1, sku: r.sku, message: 'Unknown or inactive SKU' });
-      if (p.moq && r.quantity < p.moq) {
-        return errors.push({ row: i + 1, sku: r.sku, message: `Minimum order quantity is ${p.moq}` });
-      }
-      items.push({ product: p._id, productName: p.name, sku: p.sku, quantity: r.quantity, unitPrice: p.basePrice });
-    });
-    return res.status(200).json({ success: true, items, errors });
-  } catch (error) {
-    logger.error('Error validating bulk rows', { error: error.message });
-    return res.status(500).json({ success: false, message: error.message });
-  }
-};

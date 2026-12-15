@@ -292,12 +292,3 @@ export const updateAddressSchema = z.object({
 export const voidInvoiceSchema = z.object({
   reason: z.string().min(3, 'A valid reason (minimum 3 characters) is required to void an invoice'),
 });
-
-
-// Bulk order import: rows parsed from a CSV client-side.
-export const bulkValidateSchema = z.object({
-  rows: z
-    .array(z.object({ sku: z.string().min(1), quantity: z.coerce.number().int().positive() }))
-    .min(1)
-    .max(500),
-});

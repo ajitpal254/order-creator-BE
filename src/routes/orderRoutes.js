@@ -12,7 +12,6 @@ import {
   getBuyerAnalytics,
   retryInvoiceSync,
   reorderOrder,
-  bulkValidateRows,
   getOrderTrackingLink,
   approveOrder,
   rejectOrderApproval,
@@ -36,7 +35,6 @@ import { protect, authorizeRoles } from '../middleware/auth.js';
 import {
   validate,
   createOrderSchema,
-  bulkValidateSchema,
   updateOrderStatusSchema,
   counterOfferSchema,
   respondCounterOfferSchema,
@@ -56,7 +54,6 @@ const staffRoles = [
 ];
 
 router.post('/', protect, validate({ body: createOrderSchema }), createOrder);
-router.post('/bulk-validate', protect, validate({ body: bulkValidateSchema }), bulkValidateRows);
 router.get('/my-orders', protect, getMyOrders);
 router.get('/draft', protect, getActiveDraft);
 router.get('/buyer-analytics', protect, getBuyerAnalytics);
