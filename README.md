@@ -40,6 +40,10 @@ cp .env.example .env
 
 - **`npm run dev`**: Starts the server using Node's native file watcher (`node --watch src/server.js`) for automatic reloading on changes.
 - **`npm start`**: Runs the server in production mode.
+- **`npm test`**: Runs the Vitest suite (in-memory MongoDB, no external services needed).
+- **`npm run lint`**: ESLint over `src/` and `tests/`.
+- **`npm run docs:openapi`**: Regenerates `openapi.json`.
+- **`npm run typecheck`**: Builds the shared TypeScript types in `packages/shared-types`.
 - **`node src/seed/importFromLiveWebsite.js`**: Crawls [haoverseas.com](https://haoverseas.com/) and synchronizes live product catalog images and specs into MongoDB.
 
 ---
@@ -70,4 +74,24 @@ cp .env.example .env
 - `GET /api/orders/:id`: Detailed order summary & item breakdown
 - `GET /api/orders/:id/pdf`: Download formatted export purchase order PDF
 - `PATCH /api/orders/:id/status`: Update production & shipping status (Admin)
-- `GET /api/orders/stats/summary`: Executive revenue & quantity metrics (Admin)
+- `GET /api/orders/stats/overview`: Executive revenue & quantity metrics (staff)
+- `POST /api/orders/:id/reorder`: Copy a past order into a new draft at current catalog prices
+- `POST /api/orders/:id/approve` / `reject-approval`: Company spend-limit approval decisions
+- `GET /api/orders/:id/tracking-link`: Shareable tracking link (public view at `/api/track`)
+
+Pricing is always computed server-side: buyer lines must reference an active catalog product (`product` id) and meet its MOQ; client-sent `unitPrice` is ignored for non-staff.
+
+### Other modules
+| Prefix | Purpose |
+| :--- | :--- |
+| `/api/companies` | Buyer company accounts, members, spend limits |
+| `/api/invoices` | Native invoices, payment recording, GST e-invoice data |
+| `/api/payments` | Payment requests, proofs, Stripe webhook |
+| `/api/templates` | Saved order templates |
+| `/api/reports` | Revenue and receivables-ageing reports (JSON or CSV) |
+| `/api/notifications` | In-app notifications |
+| `/api/fx` | FX rates (ECB) |
+| `/api/assistant` | AI order assistant (also WhatsApp) |
+| `/api/developer`, `/api/public/v1` | API keys, webhooks, and the public API (`X-API-Key`) |
+
+See `openapi.json` for request and response schemas.
