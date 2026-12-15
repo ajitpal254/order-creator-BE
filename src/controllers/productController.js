@@ -78,7 +78,7 @@ const uploadedFileUrl = (file) => file.storageUrl || `/uploads/${file.filename}`
 // @route GET /api/products
 export const getProducts = async (req, res) => {
   try {
-    const { category, brand, finish, search } = req.query;
+    const { category, subCategory, brand, finish, search } = req.query;
     const filter = { 
       isActive: true,
       sku: { $exists: true, $ne: null }
@@ -86,6 +86,9 @@ export const getProducts = async (req, res) => {
 
     if (category && category !== 'All') {
       filter.category = category;
+    }
+    if (subCategory) {
+      filter.subCategory = subCategory;
     }
     if (brand && brand !== 'All') {
       filter.allowedBrands = brand;
@@ -113,6 +116,30 @@ export const getProducts = async (req, res) => {
     ]);
 
     return paginatedResponse(res, { items: products, total, page, limit });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+// @desc Category tree built from active products (name, count, sub-categories)
+// @route GET /api/products/categories
+export const getCategoryTree = async (req, res) => {
+  try {
+    const rows = await Product.aggregate([
+      { $match: { isActive: true, sku: { $exists: true, $ne: null } } },
+      { $group: { _id: { c: '$category', s: '$subCategory' }, count: { $sum: 1 } } },
+    ]);
+    const tree = new Map();
+    for (const { _id, count } of rows) {
+      const node = tree.get(_id.c) || { name: _id.c, count: 0, subCategories: [] };
+      node.count += count;
+      if (_id.s) node.subCategories.push({ name: _id.s, count });
+      tree.set(_id.c, node);
+    }
+    const byName = (a, b) => a.name.localeCompare(b.name);
+    const data = [...tree.values()].sort(byName);
+    data.forEach((n) => n.subCategories.sort(byName));
+    return res.status(200).json({ success: true, data });
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message });
   }

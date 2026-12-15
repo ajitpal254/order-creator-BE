@@ -1,7 +1,7 @@
 import mongoose from 'mongoose';
 import { OrderTemplate } from '../models/OrderTemplate.js';
 import { Order } from '../models/Order.js';
-import { Product } from '../models/Product.js';
+import { Product, isOrderable } from '../models/Product.js';
 import { parsePagination, paginatedResponse } from '../utils/paginate.js';
 import { deepCopyItems, saveDraftOrder } from '../utils/draftOrder.js';
 import { getTierDiscountPercent } from '../utils/pricing.js';
@@ -162,7 +162,7 @@ export const createOrderFromTemplate = async (req, res) => {
             message: `Template item ${rawItem.productName || rawItem.sku || ''} must reference a valid catalog product.`.trim(),
           });
         }
-        if (!prod.isActive) {
+        if (!isOrderable(prod)) {
           return res.status(400).json({
             success: false,
             message: `Product ${prod.name} is not currently available for ordering.`,

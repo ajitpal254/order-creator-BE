@@ -2,6 +2,7 @@ import express from 'express';
 import {
   getProducts,
   getProductById,
+  getCategoryTree,
   createProduct,
   updateProduct,
   deleteProduct,
@@ -13,6 +14,7 @@ import { upload } from '../middleware/upload.js';
 const router = express.Router();
 
 router.get('/', getProducts);
+router.get('/categories', getCategoryTree);
 router.get('/:id', getProductById);
 
 router.post('/', protect, adminOnly, upload.array('images', 5), createProduct);

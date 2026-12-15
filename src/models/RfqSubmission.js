@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 const rfqItemSchema = new mongoose.Schema(
   {
     productName: { type: String, required: true, trim: true },
+    sku: { type: String, default: '', trim: true },
     quantity: { type: Number, required: true, min: 1 },
   },
   { _id: false }
