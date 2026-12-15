@@ -98,6 +98,12 @@ const productSchema = new mongoose.Schema(
         value: { type: String, trim: true },
       },
     ],
+    // Second level of the category tree (e.g. Spanners > Combination Spanners).
+    subCategory: {
+      type: String,
+      default: '',
+      trim: true,
+    },
     isActive: {
       type: Boolean,
       default: true,
@@ -112,7 +118,13 @@ const productSchema = new mongoose.Schema(
 // by createdAt desc and paginated. sku already carries a unique index.
 productSchema.index({ name: 1 });
 productSchema.index({ category: 1 });
+productSchema.index({ isActive: 1, category: 1, subCategory: 1 });
 productSchema.index({ isActive: 1, createdAt: -1 });
 productSchema.index({ isActive: 1, category: 1, createdAt: -1 });
 
 export const Product = mongoose.model('Product', productSchema);
+
+// Quote-only: an active product with no price yet is listed in the catalog,
+// but cannot be ordered (server-side pricing would make it a $0 order).
+export const isQuoteOnly = (p) => !(Number(p?.basePrice) > 0);
+export const isOrderable = (p) => Boolean(p?.isActive) && !isQuoteOnly(p);

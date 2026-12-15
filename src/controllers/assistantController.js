@@ -1,7 +1,7 @@
 import mongoose from 'mongoose';
 import { AssistantConversation } from '../models/AssistantConversation.js';
 import { AssistantProposal, serializeProposal } from '../models/AssistantProposal.js';
-import { Product } from '../models/Product.js';
+import { Product, isOrderable } from '../models/Product.js';
 import { Order } from '../models/Order.js';
 import { handleAssistantMessage, AssistantNotFoundError } from '../services/assistant/assistantService.js';
 import { KNOWLEDGE, KNOWLEDGE_VERSION } from '../services/assistant/knowledge.js';
@@ -151,7 +151,7 @@ const createCatalogDraft = async (user, items, note) => {
   for (const item of items) {
     const quantity = Math.max(1, Math.floor(Number(item.quantity) || 0));
     const prod = item.productId ? await Product.findById(item.productId).catch(() => null) : null;
-    if (!prod || !prod.isActive) {
+    if (!prod || !isOrderable(prod)) {
       const err = new Error(`Product no longer available: ${item.name || item.productId || 'unknown'}`);
       err.status = 422;
       throw err;

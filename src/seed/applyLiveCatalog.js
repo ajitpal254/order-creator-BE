@@ -1,5 +1,5 @@
 /**
- * node src/seed/applyLiveCatalog.js [--file data/live-catalog.json] [--apply]
+ * node src/seed/applyLiveCatalog.js [--file data/live-catalog.json] [--activate] [--apply]
  * node src/seed/applyLiveCatalog.js --prices prices.csv [--apply]
  *
  * Dry run unless --apply. Needs MONGODB_URI (env or .env). Before any write it
@@ -16,6 +16,7 @@ dotenv.config();
 const args = process.argv.slice(2);
 const opt = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : null);
 const apply = args.includes('--apply');
+const activate = args.includes('--activate'); // list unpriced products as quote-only
 const pricesFile = opt('--prices');
 const file = opt('--file') || 'data/live-catalog.json';
 
@@ -36,7 +37,7 @@ try {
   }
   const result = pricesFile
     ? await applyPrices(fs.readFileSync(pricesFile, 'utf8'), { apply })
-    : await applyCatalog(JSON.parse(fs.readFileSync(file, 'utf8')).items, { apply });
+    : await applyCatalog(JSON.parse(fs.readFileSync(file, 'utf8')).items, { apply, activate });
   console.log(result);
   if (!apply) console.log('Nothing written. Re-run with --apply to commit.');
 } finally {

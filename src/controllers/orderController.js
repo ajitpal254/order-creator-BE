@@ -1,5 +1,5 @@
 import { Order } from '../models/Order.js';
-import { Product } from '../models/Product.js';
+import { Product, isOrderable } from '../models/Product.js';
 import { Invoice } from '../models/Invoice.js';
 import { generateOrderPdf } from '../utils/pdfGenerator.js';
 import { validateStateTransition, ORDER_STATES } from '../utils/stateMachine.js';
@@ -160,10 +160,10 @@ export const createOrder = async (req, res) => {
             message: `Item ${item.productName || item.sku || ''} must reference a valid catalog product.`.trim(),
           });
         }
-        if (!prod.isActive) {
+        if (!isOrderable(prod)) {
           return res.status(400).json({
             success: false,
-            message: `Product ${prod.name} is not currently available for ordering.`,
+            message: `Product ${prod.name} is not available for ordering. Request a quote instead.`,
           });
         }
         if (prod.moq && quantity < prod.moq) {

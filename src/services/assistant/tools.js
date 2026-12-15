@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { Product } from '../../models/Product.js';
+import { Product, isOrderable } from '../../models/Product.js';
 import { Order } from '../../models/Order.js';
 import { Invoice } from '../../models/Invoice.js';
 import { AssistantProposal } from '../../models/AssistantProposal.js';
@@ -137,7 +137,7 @@ export const TOOLS = [
         return { error: 'not_found' };
       }
       const product = await Product.findById(args.productId).lean();
-      if (!product || !product.isActive) return { error: 'not_found' };
+      if (!product || !isOrderable(product)) return { error: 'not_found' };
       const quantity = Math.max(1, Math.floor(Number(args.quantity) || 1));
       const discount = getTierDiscountPercent(user.distributorTier || 'Standard');
       const unitPrice = round2(product.basePrice * (1 - discount));
@@ -289,7 +289,7 @@ export const TOOLS = [
           return { error: 'not_found' };
         }
         const product = await Product.findById(item.productId).lean();
-        if (!product || !product.isActive) return { error: 'not_found' };
+        if (!product || !isOrderable(product)) return { error: 'not_found' };
         const quantity = Math.max(1, Math.floor(Number(item.quantity) || 0));
         if (!Number.isFinite(quantity) || quantity < 1) return { error: 'invalid_quantity' };
         const unitPrice = round2(product.basePrice * (1 - discount));

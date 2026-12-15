@@ -7,8 +7,9 @@
  *  - Re-running is safe: existing SKUs only get their descriptive fields
  *    refreshed. basePrice, moq and isActive are set on INSERT only, so
  *    prices you have entered are never overwritten.
- *  - New products start inactive at price 0 (server-side pricing would
- *    otherwise let buyers order at $0). Activate them via applyPrices.
+ *  - New products start inactive at price 0 (price 0). activate=true lists them
+ *    as quote-only (no price shown, cannot be ordered: see isOrderable).
+ *    Pricing a SKU via applyPrices also activates it.
  *  - Old products are deactivated, never deleted.
  */
 import { Product } from '../models/Product.js';
@@ -18,12 +19,27 @@ const num = (s) => {
   return Number.isFinite(n) && n > 0 ? n : null;
 };
 
+// The old site was built from spreadsheets: Excel turned fractions like 1/4 into
+// dates ("4-Jan"). Month = numerator, day = denominator.
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+export const fixDateFraction = (v) => {
+  const m = /^(\d{1,2})-([A-Za-z]{3})$/.exec(String(v).trim());
+  const mi = m ? MONTHS.indexOf(m[2].toLowerCase()) : -1;
+  return mi >= 0 ? `${mi + 1}/${m[1]}` : v;
+};
+
+// "GENSTAR-232 -Socket" / "GENSTAR125- Panel" -> "GENSTAR-232 - Socket" (SKU is left alone).
+export const cleanName = (name) =>
+  name.replace(/^([A-Za-z]+-?\d+[A-Za-z]*)\s*-\s*(\S)/, '$1 - $2').replace(/\s+/g, ' ').trim();
+
 export const mapItem = (item, usedSkus) => {
   let sku = (item.code || `HAO-${item.pid}`).toUpperCase();
   if (usedSkus.has(sku)) sku = `${sku}-${item.pid}`;
   usedSkus.add(sku);
 
-  const tables = (item.specTables || []).filter((t) => t.rows?.length);
+  const tables = (item.specTables || [])
+    .filter((t) => t.rows?.length)
+    .map((t) => ({ ...t, rows: t.rows.map((r) => r.map(fixDateFraction)) }));
   const specs = [
     { key: 'Product code', value: item.code || sku },
     ...(item.subCategory ? [{ key: 'Sub-category', value: item.subCategory }] : []),
@@ -45,7 +61,8 @@ export const mapItem = (item, usedSkus) => {
   return {
     sku,
     set: {
-      name: item.name,
+      name: cleanName(item.name),
+      subCategory: item.subCategory || '',
       category: item.category,
       description: item.description || `${item.name} — ${item.category} by H.A. Overseas.`,
       images: item.imageUrl ? [item.imageUrl] : [],
@@ -56,7 +73,7 @@ export const mapItem = (item, usedSkus) => {
   };
 };
 
-export const applyCatalog = async (items, { apply = false } = {}) => {
+export const applyCatalog = async (items, { apply = false, activate = false } = {}) => {
   const used = new Set();
   const mapped = items.map((i) => mapItem(i, used));
   const existing = new Set((await Product.find({ sku: { $in: mapped.map((m) => m.sku) } }, 'sku')).map((p) => p.sku));
@@ -72,6 +89,8 @@ export const applyCatalog = async (items, { apply = false } = {}) => {
     );
   }
   await Product.updateMany({ sku: { $nin: mapped.map((m) => m.sku) }, isActive: true }, { $set: { isActive: false } });
+  // List unpriced products as quote-only. Overrides a manual deactivation of these SKUs.
+  if (activate) await Product.updateMany({ sku: { $in: mapped.map((m) => m.sku) } }, { $set: { isActive: true } });
   return { ...summary, applied: true };
 };
 

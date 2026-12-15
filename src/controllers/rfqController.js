@@ -26,7 +26,7 @@ export const submitRfq = async (req, res) => {
         if (!it || !it.productName || !String(it.productName).trim() || !(Number(it.quantity) >= 1)) {
           return res.status(400).json({ success: false, message: 'Each item needs productName and quantity >= 1' });
         }
-        cleanItems.push({ productName: String(it.productName).trim(), quantity: Number(it.quantity) });
+        cleanItems.push({ productName: String(it.productName).trim(), quantity: Number(it.quantity), sku: it.sku ? String(it.sku).trim().slice(0, 64) : '' });
       }
     }
     // Turnstile
