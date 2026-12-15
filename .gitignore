@@ -27,3 +27,5 @@ npm-debug.log*
 src/scripts/
 scripts/
 
+
+backups/
