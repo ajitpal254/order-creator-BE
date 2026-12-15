@@ -41,22 +41,39 @@ export const registerBuiltinJobs = () => {
 
   // Flip unpaid/partial invoices past their due date to 'overdue' and tell
   // the buyer once (already-overdue rows are not matched, so no repeat).
+  // The status condition is repeated in the update filter so the flip is
+  // atomic: an invoice paid between the find and the update is left alone
+  // (and not notified), and concurrent/duplicate runs notify exactly once.
   registerJobHandler('invoices.overdue.sweep', async () => {
     const due = await Invoice.find({
       status: { $in: ['sent', 'partial'] },
       dueDate: { $lt: new Date() },
     });
+    let flipped = 0;
     for (const inv of due) {
-      await Invoice.updateOne({ _id: inv._id }, { status: 'overdue' });
-      await notify({
-        user: inv.user,
-        type: 'invoice_overdue',
-        title: `Invoice ${inv.invoiceNumber} is overdue`,
-        body: `Balance due: ${inv.balanceDue} ${inv.currency || ''}`.trim(),
-        link: `/invoices/${inv._id}`,
-      });
+      try {
+        const result = await Invoice.updateOne(
+          { _id: inv._id, status: { $in: ['sent', 'partial'] } },
+          { status: 'overdue' }
+        );
+        if (result.modifiedCount !== 1) continue;
+        flipped += 1;
+        await notify({
+          user: inv.user,
+          type: 'invoice_overdue',
+          title: `Invoice ${inv.invoiceNumber} is overdue`,
+          body: `Balance due: ${inv.balanceDue} ${inv.currency || ''}`.trim(),
+          link: `/invoices/${inv._id}`,
+        });
+      } catch (err) {
+        // One bad record must not block the rest of the sweep.
+        logger.warn('Jobs: invoices.overdue.sweep skipped an invoice', {
+          invoiceId: inv._id?.toString(),
+          error: err.message,
+        });
+      }
     }
-    return due.length;
+    return flipped;
   });
 
   registerJobHandler('assistant.cleanup', async () => {
